@@ -10,12 +10,16 @@
  *   raw = topic_hits * 3
  *       + description_hits * 1
  *       + language_affinity * 2
- *   weighted = raw * log10(1 + stars + forks)   // popularity matters but
- *                                                // doesn't dominate
+ *   weighted = raw * (1 + log10(1 + stars + forks))
+ *
+ * The "1 +" matters: a repo with no stars still counts at face value, and
+ * popularity amplifies it without dominating. Description hits are matched
+ * as whole words (see lib/keywords.ts), so "ml" is not found inside "html".
  *
  * Summed per industry, then normalised so the strongest one is 100.
  */
 
+import { mentionsKeyword } from "@/lib/keywords";
 import type { GithubRepo } from "@/types/github";
 
 export type IndustryKey =
@@ -304,7 +308,7 @@ export function scoreIndustries(topRepos: GithubRepo[]): IndustrySpecialismResul
         if (topicSet.has(kw)) {
           raw += 3;
           matched.push(kw);
-        } else if (desc.includes(kw)) {
+        } else if (mentionsKeyword(desc, kw)) {
           raw += 1;
           matched.push(kw);
         }

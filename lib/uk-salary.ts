@@ -12,6 +12,7 @@
  * company stage, interview performance, and negotiation.
  */
 
+import { mentionsKeyword } from "@/lib/keywords";
 import type { GithubProfile, GithubRepo } from "@/types/github";
 
 export type SalaryTier = "Graduate" | "Junior" | "Mid" | "Senior" | "Staff";
@@ -241,7 +242,7 @@ function detectSectorBoost(topRepos: GithubRepo[]): SectorBoost {
   >).forEach(([sector, keywords]) => {
     for (const kw of keywords) {
       if (topicSet.has(kw)) counts[sector] += 2; // topics weigh more
-      if (descBlob.includes(kw)) counts[sector] += 1;
+      if (mentionsKeyword(descBlob, kw)) counts[sector] += 1;
     }
   });
 

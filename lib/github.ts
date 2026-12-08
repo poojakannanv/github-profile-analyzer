@@ -41,6 +41,22 @@ export class GithubFetchError extends Error {
 }
 
 /**
+ * GitHub answers 401 when GITHUB_TOKEN is expired or revoked. That is the
+ * operator's problem, not the visitor's, and it used to hide behind the
+ * generic "Failed to reach the GitHub API". Log the real cause for whoever
+ * reads the server logs, and tell the visitor it is not their fault.
+ */
+function badTokenError(): GithubFetchError {
+  console.error(
+    "GitHub rejected GITHUB_TOKEN (401). It has probably expired: create a new token and update the environment variable.",
+  );
+  return new GithubFetchError(
+    "The analyzer's GitHub access token has expired. This is a problem on our side, not with the username.",
+    500,
+  );
+}
+
+/**
  * Fetch a GitHub user's public profile.
  * Maps the raw API response to our domain `GithubProfile` type.
  */
@@ -71,6 +87,7 @@ export async function getUserProfile(username: string): Promise<GithubProfile> {
         404,
       );
     }
+    if (status === 401) throw badTokenError();
     if (status === 403 || status === 429) {
       throw new GithubFetchError(
         "GitHub rate limit reached. Add a GITHUB_TOKEN in .env.local for higher limits.",
@@ -126,6 +143,7 @@ export async function getUserRepos(username: string): Promise<GithubRepo[]> {
       // Fresh accounts may have no repos yet — return empty rather than 404
       return [];
     }
+    if (status === 401) throw badTokenError();
     if (status === 403 || status === 429) {
       throw new GithubFetchError(
         "GitHub rate limit reached. Add a GITHUB_TOKEN in .env.local for higher limits.",

@@ -314,8 +314,10 @@ export function matchSkills(
 }
 
 /**
- * Lower-case + strip the common punctuation that GitHub topics use so that
- * "C#", "c-sharp", and "csharp" all collapse to the same key.
+ * Lower-case, drop a trailing ".js" and turn spaces into hyphens, so that
+ * "React.js" and "react", or "Tailwind CSS" and "tailwind-css", collapse to
+ * the same key. Spelling variants beyond that (for example "c#" and
+ * "csharp") are handled by listing each one in the skill's `signals`.
  */
 function normaliseSignal(raw: string): string {
   return raw
