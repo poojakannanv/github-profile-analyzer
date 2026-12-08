@@ -59,10 +59,10 @@ Files: `lib/uk-sponsors.ts`, `lib/uk-grad-schemes.ts`, `lib/uk-salary.ts`, `lib/
 This is the main design decision in the project. The six UK-specific sections are pure functions over curated data. Only the market analysis card uses a model.
 
 - **Visa sponsor match.** A curated list of companies on the Home Office Register of Licensed Sponsors, each with a tech stack. Each shared language scores a point, weighted by the size of the sponsor's stack, so matching 2 of 3 languages beats matching 2 of 6.
-- **Graduate schemes.** Each scheme stores its application window as month numbers. `windowState` works out "open now", "closing soon" or "opens in N months" by walking forward month by month, which is what makes windows that cross the year boundary (September to January) come out right.
+- **Graduate schemes.** Each scheme stores its application window as month numbers. `windowState` works out "open now", "closing soon" or "opens in N months" with modular month arithmetic, which is what makes windows that cross the year boundary (September to January) come out right.
 - **Salary band.** An experience score blends years on GitHub with `log10` of repos, stars and followers, then maps to a tier. The log is deliberate: one viral repo should not turn a graduate into a Staff engineer.
-- **Industry specialism.** Per repo: topic hits x3, primary language x2, description hits x1, multiplied by `log10(1 + stars + forks)`. Summed per industry and normalised so the strongest is 100. The UI lists which repos produced each score.
-- **Skill gap.** A matrix of skills that recur in UK job posts, compared against the user's languages and topics. Names are normalised so `C#`, `c-sharp` and `csharp` are one key.
+- **Industry specialism.** Per repo: topic hits x3, primary language x2, description hits x1, multiplied by `1 + log10(1 + stars + forks)`, so an unstarred repo still counts and popularity only amplifies. Summed per industry and normalised so the strongest is 100. The UI lists which repos produced each score.
+- **Skill gap.** A matrix of skills that recur in UK job posts, compared against the user's languages and topics. Each skill lists the spellings that count as a match, and input is normalised so `React.js` and `react` are one key.
 - **LinkedIn summary.** A template builder, clamped to LinkedIn's real limits (220 character headline, 2,600 character About).
 
 Why not ask the model for all of it:
@@ -70,7 +70,7 @@ Why not ask the model for all of it:
 - Instant and free. No latency and no token cost for those six sections.
 - Explainable. The page can show why a score is what it is. A model's "you are 73% fintech" cannot be audited.
 - No invented facts where they would do harm. A hallucinated visa sponsor or salary figure could send someone down the wrong path.
-- Testable. Pure functions with fixed inputs are the easiest code in the repo to unit test.
+- Testable. Pure functions with fixed inputs are the easiest code in the repo to unit test, and they are tested (section 10).
 
 The trade-off to own: curated data goes stale. Sponsor lists, application windows and salary bands need a periodic review, and the UI labels them as directional.
 
@@ -85,7 +85,7 @@ Files: `lib/github.ts` (`GithubFetchError`), `lib/errors.ts`, `components/Analyz
 - The Retry button only appears when retrying can help. A username that does not exist is a dead end; a rate limit or a dropped connection is not.
 - Validation is shared: `lib/validate.ts` implements GitHub's username rules once and is imported by both the form and the route. The form check is for speed, the route check is the one that counts.
 
-A known gap, found in production: an expired GitHub token returns 401, which is not one of the handled statuses, so it surfaced as the generic "Failed to reach the GitHub API". The fix is a dedicated branch for 401 that logs a clear server-side message, because that error is the operator's problem, not the visitor's.
+A gap found in production and since closed: an expired GitHub token returns 401, which was not one of the handled statuses, so it surfaced as the generic "Failed to reach the GitHub API" and hid the real cause. There is now a dedicated branch for 401 that logs the cause for whoever reads the server logs and tells the visitor it is not their username at fault. A test pins it.
 
 ## 7. Charts, colour and accessibility
 
@@ -116,11 +116,28 @@ Files: `components/ExportPdfButton.tsx`, `app/globals.css` (`@media print`), `ap
 - Two production issues so far, both configuration rather than code: an expired GitHub token (section 6) and a retired model (section 4). Both were fixed by changing an environment variable and redeploying.
 - The per-deployment and per-account URLs sit behind Vercel's login. The public address is the production domain only.
 
-## 10. Other questions worth preparing
+## 10. Tests and CI
 
-- "What is the biggest weakness?" There are no automated tests and no CI. The first tests to write are for the pure functions in `lib/uk-*.ts`, because they have fixed inputs and outputs. After that, a Playwright run of the analyse flow against a mocked API response.
+Files: `lib/*.test.ts`, `lib/test-fixtures.ts`, `vitest.config.ts`, `.github/workflows/ci.yml`.
+
+- Vitest, about 150 unit tests, all under two seconds. They cover everything in `lib/` except the AI call: validation, the error taxonomy, the GitHub data layer, and every UK scoring function.
+- The GitHub layer is tested with Octokit mocked (`vi.mock`), so no test touches the network. Those tests cover what the layer adds: fork filtering, sort order, the top-6-plus-Other fold, and which HTTP failures become which errors.
+- Anything time-dependent takes the date as a parameter (`windowState(scheme, now)`, `estimateSalary(profile, repos, now)`), so tests pass a fixed date instead of mocking the clock.
+- The curated data is tested too: unique names, valid month numbers, languages stored in the normalised form the matcher expects. A typo in a data file is the most likely bug in this codebase.
+- CI runs lint, type-check, tests and a production build on every push to `main` and every pull request.
+
+What writing the tests found, which is the honest argument for writing them:
+
+- Keywords were matched in descriptions with `includes`, so "ml" matched "html" and "ai" matched "email" and "maintain". A repo described as "HTML email templates I maintain" was scored as an AI project and earned a 15% salary uplift. Fixed with whole-word matching in `lib/keywords.ts`.
+- Two code comments described behaviour the code did not have (the industry weighting formula and the skill normaliser). Reading the code closely enough to test it is what showed the mismatch; the comments now match the code.
+
+Likely question: "Why no tests on the React components?" Answer: the logic lives in `lib/` on purpose, so the components are mostly layout. The next layer up would be one Playwright run of the analyse flow against a mocked API response, not a unit test per component.
+
+## 11. Other questions worth preparing
+
+- "What is the biggest weakness?" The public endpoint has no rate limiting or caching (next two answers). On the testing side, the AI prompt has no evaluation: nothing checks that the model still returns the four required sections after a model swap.
 - "What stops someone hammering your endpoint and burning your AI quota?" Nothing yet. The endpoint is public and unauthenticated. The fix is a per-IP rate limit in front of the route.
 - "Why is nothing cached?" Simplicity, and reports should reflect the profile as it is now. At any real volume the answer changes: cache the response per username for a few minutes, which also protects the GitHub and AI quotas.
 - "How would this handle a user with 500 repos?" It reads the first 100 by most recently updated, then keeps the top 12 by stars. That favours popular repos over recent ones, which is the right bias for a hiring report but worth saying out loud.
 - "Is any user data stored?" No. Only public GitHub data is read, nothing is written to a database, and the report exists only in the visitor's browser.
-- "What would you build next?" Tests and CI first, then rate limiting and caching, then an analytics and Lighthouse pass, then a shareable URL per report.
+- "What would you build next?" Rate limiting and caching first, then a Playwright run of the full flow, then an analytics and Lighthouse pass, then a shareable URL per report.

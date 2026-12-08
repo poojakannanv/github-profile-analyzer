@@ -7,6 +7,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-green.svg)](./LICENSE)
+[![CI](https://github.com/poojakannanv/github-profile-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/poojakannanv/github-profile-analyzer/actions/workflows/ci.yml)
 [![Live on Vercel](https://img.shields.io/badge/Live_Demo-Vercel-black?logo=vercel)](https://github-profile-analyzer-blush.vercel.app)
 
 **🔗 Live demo: [github-profile-analyzer-blush.vercel.app](https://github-profile-analyzer-blush.vercel.app)**
@@ -71,6 +72,16 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+## ✅ Tests
+
+```bash
+npm test            # unit tests (Vitest), about 150, under two seconds
+npm run test:watch  # re-run on save
+npm run lint && npm run type-check
+```
+
+The tests cover the logic in `lib/`: validation, the GitHub data layer (with the API mocked) and every UK scoring function. CI runs lint, type-check, tests and a production build on each push to `main` and each pull request. See [`WALKTHROUGH.md`](./WALKTHROUGH.md) for the design decisions.
 
 ## 📅 Daily Commit Roadmap
 
