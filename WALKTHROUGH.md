@@ -10,7 +10,7 @@ File: `app/api/analyze/route.ts`.
 
 - The whole product is one POST endpoint. It validates the username, fetches the profile and repos in parallel (`Promise.all`), fetches language bytes for those repos, makes one AI call, and returns `{ profile, topRepos, languages, aiSummary, aiError }`.
 - Profile and repos are independent, so they run concurrently. The language breakdown needs the repo list first, so it is the one sequential step. The AI call goes last because its prompt is built from everything before it.
-- The route is `runtime = "nodejs"`, `dynamic = "force-dynamic"` and `maxDuration = 30`: the Octokit and OpenAI SDKs want Node, a report must never be served stale from a cache, and the AI call needs more than the default timeout.
+- The route is `runtime = "nodejs"`, `dynamic = "force-dynamic"` and `maxDuration = 30`: the Octokit and OpenAI SDKs want Node, the framework must not cache a POST handler's response by itself (caching is done explicitly, section 10), and the AI call needs more than the default timeout.
 - Everything the UK features need is already in that one response. The visa, graduate scheme, salary, industry, skill gap and LinkedIn sections are all computed in the browser from it, with no further requests.
 
 Likely question: "Why one endpoint instead of one per feature?" Answer: every feature reads the same three inputs (profile, repos, languages). One round trip means one loading state, one error path, and GitHub is only hit once per analysis.
@@ -70,7 +70,7 @@ Why not ask the model for all of it:
 - Instant and free. No latency and no token cost for those six sections.
 - Explainable. The page can show why a score is what it is. A model's "you are 73% fintech" cannot be audited.
 - No invented facts where they would do harm. A hallucinated visa sponsor or salary figure could send someone down the wrong path.
-- Testable. Pure functions with fixed inputs are the easiest code in the repo to unit test, and they are tested (section 10).
+- Testable. Pure functions with fixed inputs are the easiest code in the repo to unit test, and they are tested (section 11).
 
 The trade-off to own: curated data goes stale. Sponsor lists, application windows and salary bands need a periodic review, and the UI labels them as directional.
 
@@ -116,11 +116,28 @@ Files: `components/ExportPdfButton.tsx`, `app/globals.css` (`@media print`), `ap
 - Two production issues so far, both configuration rather than code: an expired GitHub token (section 6) and a retired model (section 4). Both were fixed by changing an environment variable and redeploying.
 - The per-deployment and per-account URLs sit behind Vercel's login. The public address is the production domain only.
 
-## 10. Tests and CI
+## 10. Rate limiting and caching
+
+Files: `lib/rate-limit.ts`, `lib/ttl-cache.ts`, `lib/analyze-guards.ts`, `app/api/analyze/route.ts`.
+
+The endpoint is public and every fresh analysis spends two quotas that are not mine to waste: about 14 GitHub requests and one AI call. Two small pieces protect them.
+
+- **Cache.** A finished analysis is kept for ten minutes, keyed by lower-cased username (GitHub usernames are case-insensitive). A refresh, a retry, or a second person looking at the same profile is served from memory with no upstream calls. The response carries an `X-Cache` header (`HIT`, `MISS` or `PARTIAL`) so this is visible in the network tab.
+- **Failures are not cached.** A GitHub error stores nothing. If only the AI call failed, the GitHub data is stored with `aiSummary: null`, so the next request reuses it and retries just the AI (`PARTIAL`). An AI outage therefore never costs extra GitHub quota, and never gets frozen into the cache.
+- **Rate limit.** Ten uncached analyses per IP per minute, as a sliding window: each IP keeps the timestamps of its recent requests, and a request is allowed while fewer than ten fall inside the last 60 seconds. A fixed window that resets on the minute would let a client send ten at 0:59 and ten more at 1:01.
+- **Order matters.** The route validates, then checks the cache, and only then checks the limit. Invalid input and cache hits cost nothing upstream, so they are never limited and never use up allowance. A rate-limited client can still read any report that is already cached.
+- **Over the limit** returns 429 with a `Retry-After` header, which the client already classifies as a retryable `rate_limit` error (section 6).
+- Both structures are bounded: the cache evicts the least recently used entry past 500, and the limiter stops tracking the oldest IPs past 5,000, so a flood cannot grow memory without limit.
+
+The limitation to state before being asked: this state is in the memory of one server process. On serverless hosting each warm instance has its own copy and a cold start begins empty. So it limits what one client can do to one instance and saves repeat work on that instance; it is not a global quota. That was a deliberate choice over adding Redis: no new service, no new secret, fully unit-testable with an injected clock, and enough for a portfolio app's traffic. Both sit behind small interfaces (`check(key)`, `get`/`set`), so swapping in a shared store changes two files.
+
+Likely question: "Why not use the framework's built-in caching?" Answer: the handler is a POST with a body, which the framework does not cache, and I wanted the partial case (keep GitHub data, retry AI) and the exact invalidation rules to be explicit and tested rather than inferred from framework behaviour.
+
+## 11. Tests and CI
 
 Files: `lib/*.test.ts`, `lib/test-fixtures.ts`, `vitest.config.ts`, `.github/workflows/ci.yml`.
 
-- Vitest, about 150 unit tests, all under two seconds. They cover everything in `lib/` except the AI call: validation, the error taxonomy, the GitHub data layer, and every UK scoring function.
+- Vitest, about 190 tests, all in a few seconds. They cover everything in `lib/` except the AI call: validation, the error taxonomy, the GitHub data layer, every UK scoring function, the rate limiter and cache, and the route handler itself with GitHub and the AI stubbed.
 - The GitHub layer is tested with Octokit mocked (`vi.mock`), so no test touches the network. Those tests cover what the layer adds: fork filtering, sort order, the top-6-plus-Other fold, and which HTTP failures become which errors.
 - Anything time-dependent takes the date as a parameter (`windowState(scheme, now)`, `estimateSalary(profile, repos, now)`), so tests pass a fixed date instead of mocking the clock.
 - The curated data is tested too: unique names, valid month numbers, languages stored in the normalised form the matcher expects. A typo in a data file is the most likely bug in this codebase.
@@ -133,11 +150,11 @@ What writing the tests found, which is the honest argument for writing them:
 
 Likely question: "Why no tests on the React components?" Answer: the logic lives in `lib/` on purpose, so the components are mostly layout. The next layer up would be one Playwright run of the analyse flow against a mocked API response, not a unit test per component.
 
-## 11. Other questions worth preparing
+## 12. Other questions worth preparing
 
-- "What is the biggest weakness?" The public endpoint has no rate limiting or caching (next two answers). On the testing side, the AI prompt has no evaluation: nothing checks that the model still returns the four required sections after a model swap.
-- "What stops someone hammering your endpoint and burning your AI quota?" Nothing yet. The endpoint is public and unauthenticated. The fix is a per-IP rate limit in front of the route.
-- "Why is nothing cached?" Simplicity, and reports should reflect the profile as it is now. At any real volume the answer changes: cache the response per username for a few minutes, which also protects the GitHub and AI quotas.
+- "What is the biggest weakness?" The rate limit and cache are per server instance, not global (section 10), which is fine at this traffic and wrong at scale. On the testing side, the AI prompt has no evaluation: nothing checks that the model still returns the four required sections after a model swap.
+- "What stops someone hammering your endpoint and burning your AI quota?" A per-IP sliding-window limit on uncached analyses, plus a cache so repeats cost nothing (section 10). Be ready for the follow-up: it is in memory, so a determined attacker spread across many IPs or many cold instances gets further than they should. The next step is a shared store or the platform firewall.
+- "Why cache for ten minutes and not longer?" A hiring report should reflect the profile roughly as it is now, and someone who has just pushed a repo will re-run it to see the change. Ten minutes absorbs refreshes and retries without showing yesterday's profile.
 - "How would this handle a user with 500 repos?" It reads the first 100 by most recently updated, then keeps the top 12 by stars. That favours popular repos over recent ones, which is the right bias for a hiring report but worth saying out loud.
-- "Is any user data stored?" No. Only public GitHub data is read, nothing is written to a database, and the report exists only in the visitor's browser.
-- "What would you build next?" Rate limiting and caching first, then a Playwright run of the full flow, then an analytics and Lighthouse pass, then a shareable URL per report.
+- "Is any user data stored?" Nothing durable. Only public GitHub data is read, there is no database, and the only copy outside the visitor's browser is the ten-minute in-memory cache of that public data.
+- "What would you build next?" A Playwright run of the full flow, then moving the limiter and cache to a shared store, then an analytics and Lighthouse pass, then a shareable URL per report.

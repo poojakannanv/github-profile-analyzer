@@ -29,9 +29,9 @@ Next.js 14, TypeScript, Tailwind + shadcn/ui, Recharts, @octokit/rest, openai SD
 
 This repo lives on a work laptop (feature work and commits) and a personal laptop (running and testing). GitHub is the sync point. Always `git pull` before editing and `git push` at the end of every session, even WIP. After pulling a commit that touched `package.json`, run `npm install`.
 
-## Current state (2026-11-24)
+## Current state (2026-12-10)
 
-Live at https://github-profile-analyzer-blush.vercel.app (Vercel Hobby, auto-deploys from `main`). That is the public URL; the `-poojakannanv` alias sits behind Vercel login. Roadmap Weeks 1-3 are complete and Week 4 is done except Day 26 (analytics + Lighthouse performance pass) and the LinkedIn launch post. Beyond the roadmap: unit tests and CI were added on 2026-12-08; next up are rate limiting and caching on `/api/analyze`.
+Live at https://github-profile-analyzer-blush.vercel.app (Vercel Hobby, auto-deploys from `main`). That is the public URL; the `-poojakannanv` alias sits behind Vercel login. Roadmap Weeks 1-3 are complete and Week 4 is done except Day 26 (analytics + Lighthouse performance pass) and the LinkedIn launch post. Beyond the roadmap: unit tests and CI were added on 2026-12-08, and `/api/analyze` got a per-IP rate limit (10 uncached analyses a minute) and a 10-minute cache on 2026-12-10. Both are in memory, per server instance (`lib/rate-limit.ts`, `lib/ttl-cache.ts`, wired in `lib/analyze-guards.ts`); see WALKTHROUGH.md section 10 for the trade-off.
 
 Shipped in Week 4: generated OG image (`app/opengraph-image.tsx`), PDF export via print stylesheet (`components/ExportPdfButton.tsx` + `@media print` in `globals.css`), typed hero tagline (`components/TypedTagline.tsx`), sitemap/robots/canonical/JSON-LD (`app/sitemap.ts`, `app/robots.ts`, `lib/site.ts`).
 

@@ -76,12 +76,12 @@ Open [http://localhost:3000](http://localhost:3000).
 ## ✅ Tests
 
 ```bash
-npm test            # unit tests (Vitest), about 150, under two seconds
+npm test            # tests (Vitest), about 190, a few seconds
 npm run test:watch  # re-run on save
 npm run lint && npm run type-check
 ```
 
-The tests cover the logic in `lib/`: validation, the GitHub data layer (with the API mocked) and every UK scoring function. CI runs lint, type-check, tests and a production build on each push to `main` and each pull request. See [`WALKTHROUGH.md`](./WALKTHROUGH.md) for the design decisions.
+The tests cover the logic in `lib/` (validation, the GitHub data layer with the API mocked, every UK scoring function, the rate limiter and cache) and the `/api/analyze` route handler. CI runs lint, type-check, tests and a production build on each push to `main` and each pull request. See [`WALKTHROUGH.md`](./WALKTHROUGH.md) for the design decisions.
 
 ## 📅 Daily Commit Roadmap
 
